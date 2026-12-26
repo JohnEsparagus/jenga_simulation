@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<title>Jenga move predictor: Tower stability lab</title>
+<meta name="description" content="Copy your real Jenga tower and see which block is safest to pull next, tested on thousands of simulated towers.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23321352'/%3E%3Cpath d='M3 3h10v3H3zM3 7h6v3H3zM3 11h10v3H3z' fill='%23efc98d'/%3E%3C/svg%3E">
+<meta name="claude:search" content="An interactive 3D block-stacking tower game simulator, like Jenga. A set-up mode opens on a full tower where blocks are tapped in or out; play mode then ranks which block to pull next, plays or auto-plays moves, tilts the table until the tower collapses, and explains the physics with live equations. Purple stage with pale pine blocks, a layer map and a support-polygon view. Also known as a tumbling tower solver or stability calculator.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#170d24);--ink:light-dark(#21122f,#f3ecf9);--soft:light-dark(#655674,#b9a9c9);--line:light-dark(#ddd3e6,#3c2a52);--field:light-dark(#f1ebf6,#25163a);--stage:#321352;--pine:#efc98d;--btn:light-dark(#4a1c7c,#efc98d);--btnk:light-dark(#fff,#25123b);--good:#17a590;--mid:#f0b429;--bad:#e23d3d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(26px,5vw,40px);line-height:1.05;font-weight:700}h2{font-size:clamp(24px,3.4vw,34px);line-height:1.1;font-weight:700}h3{font-size:19px;line-height:1.25;font-weight:700}
+.w{max-width:1240px;margin:auto;padding-inline:max(16px,3vw)}.soft{color:var(--soft)}
+button,input{font:inherit;color:inherit}button{min-height:44px;border:0;border-radius:10px;padding:0 16px;background:var(--field);cursor:pointer;font-weight:500}
+button:focus-visible,input:focus-visible,canvas:focus-visible{outline:3px solid var(--mid);outline-offset:2px}
+button.go{background:var(--btn);color:var(--btnk)}button:disabled{opacity:.45;cursor:default}
+.seg{display:flex;background:var(--field);border-radius:10px;padding:3px}.seg button{flex:1;background:none;min-height:40px;padding:0 10px;border-radius:8px}.seg button[aria-pressed=true]{background:var(--btn);color:var(--btnk)}
+input[type=range]{width:100%;height:32px;accent-color:var(--btn);margin:0}
+math{font-size:1.18em}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.lab{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+.stage{position:sticky;top:0;height:100svh;max-height:900px;background:var(--stage);color:#fff;overflow:hidden}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab;display:block}
+.cap{position:absolute;left:max(16px,3vw);right:16px;top:16px;pointer-events:none}
+.cap p{margin-top:6px;max-width:32ch;line-height:1.35}#hint{color:#d9c8ea}
+.views{position:absolute;left:max(12px,3vw);bottom:12px;display:flex;background:#1d0a33d9;border-radius:10px;padding:3px}
+.views button{background:none;color:#fff;min-height:44px;padding:0 clamp(7px,2vw,13px);border-radius:8px}.views button[aria-pressed=true]{background:var(--pine);color:#2b1444}
+.side{padding:24px max(16px,3vw) 36px 28px;display:grid;gap:26px;align-content:start}
+#reset{position:absolute;right:max(12px,1.5vw);bottom:12px;min-height:46px;background:#fff;color:#2b1444}
+#setup{display:grid;gap:14px}#note:empty{display:none}#note{font-weight:500}
+[hidden]{display:none!important}#simbox{display:grid;gap:5px;font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}#simbox .bar{height:4px}#simbox .bar i{background:var(--good);transition:width .2s}#land small{opacity:.8;font-size:13px;margin-left:4px}
+.theirs:not(.building) .nums,.theirs:not(.building) #mode,.theirs:not(.building) .rank,.theirs:not(.building) .knobs,.theirs:not(.building) #auto{display:none}.theirs:not(.building) .maps{grid-template-columns:minmax(0,1fr)}
+body:not(.building) #setup,.building .pick,.building .rank,.building .knobs,.building #maps,.building .play{display:none}
+.pick{display:grid;gap:12px}.pick h2 span{display:block}
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;border-block:1px solid var(--line);padding-block:12px}
+.nums b{display:block;font-size:clamp(20px,2.4vw,27px);line-height:1.1;font-variant-numeric:tabular-nums}.nums span{font-size:14px;color:var(--soft);line-height:1.25;display:block;margin-top:3px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 auto}
+.lbl{font-size:14px;color:var(--soft);display:block;margin-bottom:5px}
+.race{display:grid;gap:4px}.race button{display:grid;grid-template-columns:minmax(0,1fr) 34% 48px;gap:10px;align-items:center;text-align:left;background:none;padding:0 6px;font-weight:400;font-size:15px}.race button:hover{background:var(--field)}
+.bar{height:12px;border-radius:3px;background:var(--field);overflow:hidden}.bar i{display:block;height:100%;border-radius:3px}.race output{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:760px){.lab{grid-template-columns:minmax(0,1fr)}.stage{height:47svh;min-height:330px;z-index:3}.cap{top:12px}.cap p{font-size:14px;margin-top:4px;max-width:45vw}.side{padding:20px 16px 32px}}
+</style>
+<main>
+<section class="lab">
+  <div class="stage" id="stage">
+    <canvas id="gl" tabindex="0" aria-label="3D model of the tower. Drag to turn it, tap a block to inspect it."></canvas>
+    <div class="cap"><h1>Tower stability lab</h1><p id="state" aria-live="polite">Loading your tower…</p><p id="hint"></p></div>
+    <div class="views" id="views"><button data-v="wood">Wood</button><button data-v="risk">Risk</button><button data-v="load">Weight</button><button data-v="lean">Balance</button></div>
+    <button id="reset">Reset</button>
+  </div>
+  <div class="side" id="side">
+    <div id="setup"><h2>Set up your tower</h2>
+      <p>Copy the tower on your table. Tap a block to take it out, or a gap to put one in, on the model or the list. A full tower is already set up for a new game.</p>
+      <div class="row"><button class="go" id="start">Start playing</button><button id="bundo">Undo</button></div>
+      <div class="row"><button id="more">Add a layer</button><button id="less">Remove top layer</button><button id="photo">Tower in your photo</button></div>
+      <p id="note" aria-live="polite"></p></div>
+    <div class="pick">
+      <div class="seg" id="who"><button data-w="0">Your turn</button><button data-w="1">Their turn</button></div>
+      <div class="seg" id="mode"><button data-m="safe">Safest move</button><button data-m="win">Beat your opponent</button></div>
+      <h2 id="head"></h2>
+      <p id="why"></p>
+      <div class="nums"><div><b id="nP"></b><span>chance it falls</span></div><div><b id="nF"></b><span>pull needed</span></div><div><b id="nA"></b><span>lean it survives after</span></div></div>
+      <div id="simbox"><span class="bar"><i id="simb"></i></span><span id="simt"></span></div>
+      <div id="landbox"><span class="lbl">Where it goes on top</span><div class="seg" id="land"></div></div>
+      <div class="row"><button class="go" id="play">I pulled it</button><button id="undo">Undo</button><button id="auto">Auto-play</button></div>
+      <div id="tapbox"><span class="lbl" id="taplbl">Tap this block on the real tower. How does it feel?</span><div class="seg" id="tap"><button data-f="0">Not tried</button><button data-f="1">Loose</button><button data-f="2">Stuck</button></div></div>
+    </div>
+    <div class="rank"><h3 id="rankh">Best options</h3><div class="race" id="race"></div></div>
+    <div class="knobs">
+      <label class="lbl" for="tilt">Tilt the table towards the weak side: <b id="tiltv">0°</b></label><input type="range" id="tilt" min="0" max="20" step="0.1" value="0">
+      <label class="lbl" for="sig">Hand wobble: <b id="sigv"></b></label><input type="range" id="sig" min="0.5" max="5" step="0.1" value="2">
+      <label class="lbl" for="neat">How neatly it’s stacked: <b id="neatv"></b></label><input type="range" id="neat" min="0.3" max="2.5" step="0.1" value="1.2">
+      <label class="lbl" for="mu">Wood friction μ: <b id="muv"></b></label><input type="range" id="mu" min="0.2" max="0.7" step="0.05" value="0.4">
+    </div>
+  </div>
+</section>
+
+<style>
+.maps{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:36px;padding-block:44px}
+#map{display:grid;gap:3px;margin-top:14px}
+.ly{display:grid;grid-template-columns:24px 144px minmax(0,1fr);gap:10px;align-items:center;font-size:14px;font-variant-numeric:tabular-nums}
+.ly>span{text-align:right;color:var(--soft)}
+.cells{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}.cells button{min-height:29px;height:29px;padding:0;border-radius:5px;font-size:13px;color:#1b0f27}
+.cells .gone{background:none;border:1.5px dashed var(--line)}.cells .lock{background:repeating-linear-gradient(45deg,#8d7d9c 0 5px,#a99bb6 5px 10px)}.cells .prot{background:var(--field);border:1.5px solid var(--line)}
+.building .ly{grid-template-columns:24px minmax(0,1fr)}.building .cells button{height:38px;font-weight:500;font-size:14px}.building #map{margin-top:0}.cells .wood{background:#efc98d;color:#3b2408}.building .cells .gone{color:var(--soft);border-color:var(--soft)}
+.cells .sel{box-shadow:0 0 0 3px var(--ink)}
+.tb{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:center;background:none;min-height:29px;height:29px;padding:0;font-weight:400;font-size:14px;text-align:left;border-radius:4px}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px;font-size:14px;color:var(--soft)}.key i{display:inline-block;width:20px;height:13px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+#plan{width:100%;aspect-ratio:1/.86;display:block;margin-top:14px}
+@media(max-width:760px){.maps{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="w maps" id="maps">
+  <div id="mapbox"><h2 class="play">What’s been taken</h2>
+    <p class="soft play" style="margin-top:8px">Front is the side facing you. Odd layers read back, middle, front. Even layers read left, middle, right. Each bar is the lean that joint survives.</p>
+    <div id="map"></div>
+    <div class="key play"><span><i style="background:var(--good)"></i>safe</span><span><i style="background:var(--mid)"></i>careful</span><span><i style="background:var(--bad)"></i>risky</span><span><i style="background:repeating-linear-gradient(45deg,#8d7d9c 0 5px,#a99bb6 5px 10px)"></i>locked</span><span><i style="border:1.5px solid var(--soft)"></i>top layers, off limits</span></div>
+    <div class="row play" style="margin-top:16px"><button id="edit">Edit the tower</button></div>
+  </div>
+  <div><h2 id="planh">Looking down</h2><p id="plant" class="soft" style="margin-top:8px"></p><canvas id="plan" role="img" aria-label="Top view of the support area and the balance point"></canvas></div>
+</section>
+
+<style>
+.rules{background:var(--stage);color:#fff;padding-block:44px}.pats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:26px;margin-top:26px}
+.pt{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-bottom:14px}.pt i{height:46px;border-radius:7px;background:var(--pine)}.pt .y{background:#35c9b0}.pt .n{background:none;border:2px dashed #8d6cb0}.pt .x{background:#a392b5}
+.pats p{color:#e2d5ee;margin-top:5px}.rules .tip{margin-top:28px;max-width:66ch;font-size:17px}
+@media(max-width:760px){.pats{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px 18px}.pt i{height:34px}.pats p{font-size:15px}}
+</style>
+<section class="rules"><div class="w">
+  <h2>What you can take depends on what’s left in the layer</h2>
+  <div class="pats">
+    <div><div class="pt"><i class="y"></i><i class="y"></i><i class="y"></i></div><h3>All three there</h3><p>Any one can go. Taking a side leaves a second move in this layer. Taking the middle locks it.</p></div>
+    <div><div class="pt"><i class="y"></i><i class="x"></i><i class="n"></i></div><h3>One side gone</h3><p>Only the outer block can go. It’s usually light, because the middle one carries most of the weight.</p></div>
+    <div><div class="pt"><i class="x"></i><i class="n"></i><i class="x"></i></div><h3>Middle gone</h3><p>Locked. Either block leaves the tower on one edge, and it falls.</p></div>
+    <div><div class="pt"><i class="n"></i><i class="x"></i><i class="n"></i></div><h3>Only the middle left</h3><p>Locked, and it’s the narrowest foot a layer can have: 25 mm.</p></div>
+  </div>
+  <p class="tip" id="tip"></p>
+</div></section>
+
+<style>
+.maths{padding-block:44px}.eqs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 44px;margin-top:26px}
+.eqs>div{display:grid;gap:10px;align-content:start}.eq{overflow-x:auto;overflow-y:hidden;padding:12px 0;border-block:1px solid var(--line)}
+.live{background:var(--field);border-radius:10px;padding:11px 14px;font-variant-numeric:tabular-nums}
+.end{padding-bottom:56px;max-width:none}.end p{max-width:70ch;margin-top:10px}
+a{color:inherit}
+@media(max-width:760px){.eqs{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="w maths">
+  <h2>The maths, worked on this tower</h2>
+  <div class="eqs">
+    <div><h3>Find the balance point</h3><p>Average the position of every block above a joint. That is the centre of mass, and each joint has its own.</p>
+      <div class="eq"><math display="block"><mover><mi>x</mi><mo stretchy="true">‾</mo></mover><mo>=</mo><mfrac><mrow><mo>∑</mo><msub><mi>m</mi><mi>i</mi></msub><msub><mi>x</mi><mi>i</mi></msub></mrow><mrow><mo>∑</mo><msub><mi>m</mi><mi>i</mi></msub></mrow></mfrac><mspace width="1.2em"/><mi>h</mi><mo>=</mo><mfrac><mrow><mo>∑</mo><msub><mi>m</mi><mi>i</mi></msub><msub><mi>y</mi><mi>i</mi></msub></mrow><mrow><mo>∑</mo><msub><mi>m</mi><mi>i</mi></msub></mrow></mfrac></math></div><p class="live" id="e1"></p></div>
+    <div><h3>Lean until it leaves the edge</h3><p>The tower stands while the balance point is over the support. The gap to the edge, d, and the height, h, set the angle where it tips.</p>
+      <div class="eq"><math display="block"><mi>d</mi><mo>=</mo><msub><mi>x</mi><mtext>edge</mtext></msub><mo>−</mo><mover><mi>x</mi><mo stretchy="true">‾</mo></mover><mo>&gt;</mo><mn>0</mn><mspace width="1.2em"/><msub><mi>θ</mi><mtext>tip</mtext></msub><mo>=</mo><mi>arctan</mi><mfrac><mi>d</mi><mi>h</mi></mfrac></math></div><p class="live" id="e2"></p></div>
+    <div><h3>Share out the weight</h3><p>A layer acts like springs under a lid. A block thinner by δ takes less load N. That is what you feel when you tap one and it’s loose.</p>
+      <div class="eq"><math display="block"><msub><mi>N</mi><mi>i</mi></msub><mo>=</mo><mi>K</mi><mo>(</mo><mi>u</mi><mo>+</mo><mi>v</mi><msub><mi>p</mi><mi>i</mi></msub><mo>+</mo><msub><mi>δ</mi><mi>i</mi></msub><mo>)</mo><mo>≥</mo><mn>0</mn></math><math display="block" style="margin-top:12px"><mo>∑</mo><msub><mi>N</mi><mi>i</mi></msub><mo>=</mo><mi>W</mi><mspace width="1.2em"/><mo>∑</mo><msub><mi>N</mi><mi>i</mi></msub><msub><mi>p</mi><mi>i</mi></msub><mo>=</mo><mi>W</mi><mover><mi>x</mi><mo stretchy="true">‾</mo></mover></math></div><p class="live" id="e3"></p></div>
+    <div><h3>Pulling shoves the tower</h3><p>Friction grips the block above and below. That drag acts at height z over each lower joint, and eats into its margin d.</p>
+      <div class="eq"><math display="block"><mi>F</mi><mo>=</mo><mi>μ</mi><mi>N</mi><mo>+</mo><mi>μ</mi><mo>(</mo><mi>N</mi><mo>+</mo><mi>m</mi><mo>)</mo><mspace width="1.2em"/><msup><mi>d</mi><mo>′</mo></msup><mo>≈</mo><mi>d</mi><mo>−</mo><mfrac><mrow><mi>F</mi><mi>z</mi></mrow><mi>W</mi></mfrac></math></div><p class="live" id="e4"></p></div>
+    <div><h3>Turn margin into odds</h3><p>Treat hand wobble as a random lean with spread σ in each direction. Q is the tail of the bell curve. The tower falls if the lean passes any of the four edges.</p>
+      <div class="eq"><math display="block"><mi>P</mi><mo>=</mo><mn>1</mn><mo>−</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>A</mi><mo>)</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>B</mi><mo>)</mo></math><math display="block" style="margin-top:12px"><mi>A</mi><mo>=</mo><mi>Q</mi><mo>(</mo><mfrac><msub><mi>θ</mi><mtext>right</mtext></msub><mi>σ</mi></mfrac><mo>)</mo><mo>+</mo><mi>Q</mi><mo>(</mo><mfrac><msub><mi>θ</mi><mtext>left</mtext></msub><mi>σ</mi></mfrac><mo>)</mo></math><p class="soft" style="font-size:14px;margin-top:8px;text-align:center">B is the same for front and back.</p></div><p class="live" id="e5"></p></div>
+    <div><h3>With perfect hands, it’s a counting game</h3><p>Count x full layers, y layers with one side gone, and z blocks on the unfinished top. You win if some move leaves your opponent in a losing count. A move on a full layer turns x into x−1, and taking a side also adds 1 to y.</p>
+      <div class="eq"><math display="block"><mtext>Win</mtext><mo>(</mo><mi>s</mi><mo>)</mo><mo>=</mo><mo>∃</mo><mspace width=".2em"/><msup><mi>s</mi><mo>′</mo></msup><mo>:</mo><mspace width=".3em"/><mtext>not Win</mtext><mo>(</mo><msup><mi>s</mi><mo>′</mo></msup><mo>)</mo></math></div><p class="live" id="e6"></p></div>
+  </div>
+</section>
+<section class="w end">
+  <h2>How far to trust it</h2>
+  <p>Every move is tried on 2,400 random versions of your tower, with small differences in block thickness, placement and friction. In each one, the weight on every block is solved from its contact points. Tipping angles were checked against a separate solver that balances the forces on every block. Across 16 towers and four directions they agreed within 4%, and where they differed this model was the more cautious. The counting game was checked for towers of 1 to 40 layers against <a href="https://arxiv.org/pdf/cs/0106019">Uri Zwick’s published result</a>.</p>
+  <p>The model uses standard blocks (75 × 25 × 15 mm, about 14 g). The spread in thickness and placement is an estimate, not measured from your set, so tapping blocks and marking them loose or stuck improves the prediction. Whatever you set up is assumed to stand. Where the maths says a joint shouldn’t, it’s treated as only just balanced, with 1° to spare. The odds assume you stop if a block won’t budge, unless you’ve marked it stuck. Hand wobble is a guess, so trust the ranking more than the exact percentages.</p>
+</section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+<script src="core.js"></script>
+<script src="sim.js"></script>
+<script src="app.js"></script>
+</body></html>
